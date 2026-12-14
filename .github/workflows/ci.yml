@@ -34,5 +34,7 @@ jobs:
         run: deno check supabase/functions/admin/index.ts supabase/functions/publish-schedule/index.ts
       - name: Lint
         run: deno lint supabase/functions
+      - name: Vault tests
+        run: deno test --allow-env supabase/functions/_shared/vault_test.ts
       - name: Format check
         run: deno fmt --check supabase/functions

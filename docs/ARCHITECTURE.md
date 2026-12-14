@@ -17,6 +17,7 @@ app/src/main/java/com/studyschedule/app/
 │   ├── model/               — PairEntry, AssessmentEntry, PracticeEntry, ...
 │   ├── ScheduleCalendar.kt  — недели, чётность, начало/конец семестра
 │   ├── ScheduleMerger.kt    — наложение личной копии
+│   ├── LocalCopyEditor.kt   — добавление/изменение/удаление личных правок
 │   ├── NotificationPlanner.kt
 │   └── ScheduleValidator.kt
 ├── data/
@@ -172,4 +173,3 @@ ScheduleViewModel
 - [ADR-0002: личные копии и уведомления](adr/0002-lichnye-kopii.md)
 - [ADR-0003: Supabase, Android и GitHub Releases](adr/0003-tehnologii.md)
 - [ADR-0004: зашифрованное хранилище паролей](adr/0004-hranilishche-paroley.md)
-

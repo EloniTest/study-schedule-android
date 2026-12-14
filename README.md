@@ -67,11 +67,16 @@ Releases, — в [docs/SETUP.md](docs/SETUP.md).
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest
 .\gradlew.bat :app:assembleDebug
+.\gradlew.bat :app:assembleRelease
 ```
 
 Тестами покрыты правила чётности недель, слияние личной копии и расчёт
 уведомлений. Сборка проверена локально; для полноценного запуска нужен
 собственный Supabase-проект.
+
+Release-подпись читается из `keystore/keystore.properties` и в Git не попадает.
+Если файла нет, release-сборка получится неподписанной. Ключ подписи нужно
+хранить отдельно от репозитория.
 
 ## Ограничения MVP
 
@@ -92,4 +97,3 @@ Releases, — в [docs/SETUP.md](docs/SETUP.md).
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — слои, потоки данных и решения.
 - [GLOSSARY.md](GLOSSARY.md) — язык предметной области.
 - [docs/adr/](docs/adr/) — ключевые архитектурные решения.
-

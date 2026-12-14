@@ -144,7 +144,20 @@ $env:SUPABASE_ANON_KEY = "<anon public key>"
 Когда репозиторий создан:
 
 1. Поднимите `versionCode` и `versionName` в `app/build.gradle.kts`.
-2. Соберите подписанный release APK.
+2. Соберите подписанный release APK:
+
+   ```powershell
+   .\gradlew.bat :app:assembleRelease
+   ```
+
+   Подпись берётся из `keystore/keystore.properties` и `keystore/release.jks`.
+   Эти файлы исключены из Git. Если `keystore/keystore.properties` нет,
+   `assembleRelease` соберёт неподписанный APK.
+
+   Готовый файл:
+
+   `app/build/outputs/apk/release/app-release.apk`.
+
 3. Создайте GitHub Release и прикрепите APK как asset.
 
 Подпись release-сборки и ключ подписи нужно хранить отдельно от APK (не в
@@ -165,4 +178,3 @@ sdk.dir=C:/path/to/Android/Sdk
 ```
 
 Не коммитьте `local.properties` и не присылайте `service_role` в чат.
-
