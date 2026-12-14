@@ -215,7 +215,11 @@ fun ScheduleScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
-            val document = state.displayDocument
+            val document = if (state.isEditor || state.publishedRevision > 0) {
+                state.displayDocument
+            } else {
+                null
+            }
             if (document == null) {
                 SchedulePlaceholder(
                     state = state,
