@@ -413,7 +413,9 @@ private fun EditorBar(
                 )
                 Button(
                     onClick = onPublish,
-                    enabled = !state.publishing,
+                    enabled = !state.publishing &&
+                        state.hasUnpublishedChanges &&
+                        state.draftDocument?.semesterStart?.isNotBlank() == true,
                 ) {
                     Text("Опубликовать")
                 }
