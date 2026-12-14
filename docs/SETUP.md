@@ -75,7 +75,18 @@ set username = excluded.username,
 Сгенерировать его можно скриптом:
 
 ```powershell
-.\scripts\generate-vault-key.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\generate-vault-key.ps1
+```
+
+Если PowerShell запрещает запуск скриптов, эта команда обходит политику только
+для данного запуска. Альтернатива без скрипта:
+
+```powershell
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$bytes = New-Object byte[] 32
+$rng.GetBytes($bytes)
+$rng.Dispose()
+[Convert]::ToBase64String($bytes)
 ```
 
 Полученную строку сохраните в менеджере паролей и задайте как секрет функции:
