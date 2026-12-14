@@ -16,3 +16,4 @@ keystore/
 .env
 supabase/functions/.env
 supabase/.temp/
+.secrets/
