@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.studyschedule.app.data.repository.AuthRepository
 import com.studyschedule.app.data.repository.ScheduleRepository
 import com.studyschedule.app.data.remote.DraftConflictException
+import com.studyschedule.app.domain.LocalCopyEditor
 import com.studyschedule.app.domain.model.AssessmentEntry
 import com.studyschedule.app.domain.model.AuthSession
 import com.studyschedule.app.domain.model.LocalOverlay
@@ -137,7 +138,7 @@ class ScheduleViewModel(
             }
         } else {
             mutateOverlay { overlay ->
-                upsertLocalPair(overlay, entry, isNew)
+                LocalCopyEditor.upsertPair(overlay, entry, isNew)
             }
         }
     }
@@ -149,17 +150,7 @@ class ScheduleViewModel(
             }
         } else {
             mutateOverlay { overlay ->
-                if (overlay.addedPairs.any { it.id == id }) {
-                    overlay.copy(
-                        addedPairs = overlay.addedPairs.filterNot { it.id == id },
-                        modifiedPairs = overlay.modifiedPairs.filterNot { it.id == id },
-                    )
-                } else {
-                    overlay.copy(
-                        modifiedPairs = overlay.modifiedPairs.filterNot { it.id == id },
-                        deletedPairIds = overlay.deletedPairIds + id,
-                    )
-                }
+                LocalCopyEditor.deletePair(overlay, id)
             }
         }
     }
@@ -174,7 +165,7 @@ class ScheduleViewModel(
                 }
             } else {
                 mutateOverlay { overlay ->
-                    upsertLocalAssessment(overlay, entry, isNew)
+                    LocalCopyEditor.upsertAssessment(overlay, entry, isNew)
                 }
             }
         }
@@ -186,17 +177,7 @@ class ScheduleViewModel(
             }
         } else {
             mutateOverlay { overlay ->
-                if (overlay.addedAssessments.any { it.id == id }) {
-                    overlay.copy(
-                        addedAssessments = overlay.addedAssessments.filterNot { it.id == id },
-                        modifiedAssessments = overlay.modifiedAssessments.filterNot { it.id == id },
-                    )
-                } else {
-                    overlay.copy(
-                        modifiedAssessments = overlay.modifiedAssessments.filterNot { it.id == id },
-                        deletedAssessmentIds = overlay.deletedAssessmentIds + id,
-                    )
-                }
+                LocalCopyEditor.deleteAssessment(overlay, id)
             }
         }
     }
@@ -211,7 +192,7 @@ class ScheduleViewModel(
                 }
             } else {
                 mutateOverlay { overlay ->
-                    upsertLocalPractice(overlay, entry, isNew)
+                    LocalCopyEditor.upsertPractice(overlay, entry, isNew)
                 }
             }
         }
@@ -223,17 +204,7 @@ class ScheduleViewModel(
             }
         } else {
             mutateOverlay { overlay ->
-                if (overlay.addedPractices.any { it.id == id }) {
-                    overlay.copy(
-                        addedPractices = overlay.addedPractices.filterNot { it.id == id },
-                        modifiedPractices = overlay.modifiedPractices.filterNot { it.id == id },
-                    )
-                } else {
-                    overlay.copy(
-                        modifiedPractices = overlay.modifiedPractices.filterNot { it.id == id },
-                        deletedPracticeIds = overlay.deletedPracticeIds + id,
-                    )
-                }
+                LocalCopyEditor.deletePractice(overlay, id)
             }
         }
     }
@@ -419,75 +390,6 @@ class ScheduleViewModel(
             },
         )
         return result.map { Unit }
-    }
-
-    private fun upsertLocalPair(
-        overlay: LocalOverlay,
-        entry: PairEntry,
-        isNew: Boolean,
-    ): LocalOverlay {
-        if (isNew) {
-            return overlay.copy(
-                addedPairs = overlay.addedPairs + entry,
-                deletedPairIds = overlay.deletedPairIds - entry.id,
-            )
-        }
-        return if (overlay.addedPairs.any { it.id == entry.id }) {
-            overlay.copy(
-                addedPairs = overlay.addedPairs.map { if (it.id == entry.id) entry else it },
-            )
-        } else {
-            overlay.copy(
-                modifiedPairs = overlay.modifiedPairs.filterNot { it.id == entry.id } + entry,
-                deletedPairIds = overlay.deletedPairIds - entry.id,
-            )
-        }
-    }
-
-    private fun upsertLocalAssessment(
-        overlay: LocalOverlay,
-        entry: AssessmentEntry,
-        isNew: Boolean,
-    ): LocalOverlay {
-        if (isNew) {
-            return overlay.copy(
-                addedAssessments = overlay.addedAssessments + entry,
-                deletedAssessmentIds = overlay.deletedAssessmentIds - entry.id,
-            )
-        }
-        return if (overlay.addedAssessments.any { it.id == entry.id }) {
-            overlay.copy(
-                addedAssessments = overlay.addedAssessments.map { if (it.id == entry.id) entry else it },
-            )
-        } else {
-            overlay.copy(
-                modifiedAssessments = overlay.modifiedAssessments.filterNot { it.id == entry.id } + entry,
-                deletedAssessmentIds = overlay.deletedAssessmentIds - entry.id,
-            )
-        }
-    }
-
-    private fun upsertLocalPractice(
-        overlay: LocalOverlay,
-        entry: PracticeEntry,
-        isNew: Boolean,
-    ): LocalOverlay {
-        if (isNew) {
-            return overlay.copy(
-                addedPractices = overlay.addedPractices + entry,
-                deletedPracticeIds = overlay.deletedPracticeIds - entry.id,
-            )
-        }
-        return if (overlay.addedPractices.any { it.id == entry.id }) {
-            overlay.copy(
-                addedPractices = overlay.addedPractices.map { if (it.id == entry.id) entry else it },
-            )
-        } else {
-            overlay.copy(
-                modifiedPractices = overlay.modifiedPractices.filterNot { it.id == entry.id } + entry,
-                deletedPracticeIds = overlay.deletedPracticeIds - entry.id,
-            )
-        }
     }
 
     private fun <T> upsert(
