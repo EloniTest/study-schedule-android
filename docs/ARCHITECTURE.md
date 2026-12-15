@@ -64,7 +64,7 @@ ScheduleViewModel
 
 ## Режимы
 
-### Зритель
+### Пользователь
 
 - Вход не нужен.
 - `published_schedule` читается анонимно через Supabase REST.

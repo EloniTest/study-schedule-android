@@ -119,10 +119,11 @@ npx supabase functions deploy publish-schedule --project-ref <project-ref>
 
 ## 6. Собрать APK
 
-Нужен JDK 17/21. На этой машине подходит JBR из Android Studio:
+Нужен JDK 17/21; JDK 24/25 не подходит. Укажите путь к установленному JDK
+(как проверить и исправить — в [LIVE_CHANGES.md](LIVE_CHANGES.md)):
 
 ```powershell
-$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+$env:JAVA_HOME = "<путь к JDK 21>"
 $env:SUPABASE_URL = "https://<project-ref>.supabase.co"
 $env:SUPABASE_ANON_KEY = "<anon public key>"
 .\gradlew.bat :app:assembleDebug
