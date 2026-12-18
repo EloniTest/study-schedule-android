@@ -16,9 +16,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -26,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -38,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -46,12 +51,15 @@ import com.studyschedule.app.domain.ScheduleCalendar
 import com.studyschedule.app.domain.ScheduleValidator
 import com.studyschedule.app.domain.model.AssessmentEntry
 import com.studyschedule.app.domain.model.AssessmentKind
+import com.studyschedule.app.domain.model.LessonType
 import com.studyschedule.app.domain.model.PairEntry
 import com.studyschedule.app.domain.model.PracticeEntry
 import com.studyschedule.app.domain.model.WeekParity
 import com.studyschedule.app.domain.toLocalDateOrNull
 import com.studyschedule.app.ui.components.DateField
+import com.studyschedule.app.ui.components.SelectionField
 import com.studyschedule.app.ui.components.TimeField
+import com.studyschedule.app.ui.common.toUserMessage
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
@@ -60,6 +68,7 @@ import java.util.UUID
 data class PairFormState(val entry: PairEntry, val isNew: Boolean)
 data class AssessmentFormState(val entry: AssessmentEntry, val isNew: Boolean)
 data class PracticeFormState(val entry: PracticeEntry, val isNew: Boolean)
+private data class PendingPairConflict(val entry: PairEntry, val existing: PairEntry)
 
 fun newPairForm(): PairFormState {
     val today = LocalDate.now(ScheduleCalendar.MOSCOW_ZONE)
@@ -204,7 +213,7 @@ fun FullScreenFormDialog(
 fun PairFormDialog(
     state: PairFormState,
     onDismiss: () -> Unit,
-    onSave: suspend (PairEntry) -> Result<Unit>,
+    onSave: suspend (PairEntry, Boolean) -> PairSaveOutcome,
 ) {
     val initial = state.entry
     var discipline by remember(initial.id) { mutableStateOf(initial.discipline) }
@@ -218,7 +227,32 @@ fun PairFormDialog(
     var notify by remember(initial.id) { mutableStateOf(initial.notifyEnabled) }
     var saving by remember(initial.id) { mutableStateOf(false) }
     var error by remember(initial.id) { mutableStateOf<String?>(null) }
+    var showLessonTypePicker by remember(initial.id) { mutableStateOf(false) }
+    var pendingConflict by remember(initial.id) { mutableStateOf<PendingPairConflict?>(null) }
     val scope = rememberCoroutineScope()
+
+    fun submit(entry: PairEntry, allowConflict: Boolean) {
+        scope.launch {
+            saving = true
+            error = null
+            val outcome = onSave(entry, allowConflict)
+            saving = false
+            when (outcome) {
+                PairSaveOutcome.Saved -> onDismiss()
+                is PairSaveOutcome.Conflict -> {
+                    pendingConflict = PendingPairConflict(
+                        entry = entry,
+                        existing = outcome.existing,
+                    )
+                }
+                is PairSaveOutcome.Failed -> {
+                    error = outcome.error.toUserMessage(
+                        "Не удалось сохранить пару. Проверьте подключение и попробуйте ещё раз.",
+                    )
+                }
+            }
+        }
+    }
 
     FullScreenFormDialog(
         title = if (state.isNew) "Новая пара" else "Изменить пару",
@@ -239,14 +273,7 @@ fun PairFormDialog(
             if (validation != null) {
                 error = validation
             } else {
-                scope.launch {
-                    saving = true
-                    val result = onSave(entry)
-                    saving = false
-                    if (result.isSuccess) onDismiss() else {
-                        error = result.exceptionOrNull()?.message ?: "Не удалось сохранить"
-                    }
-                }
+                submit(entry, allowConflict = false)
             }
         },
         saving = saving,
@@ -259,11 +286,11 @@ fun PairFormDialog(
             modifier = Modifier.fillMaxWidth(),
             enabled = !saving,
         )
-        OutlinedTextField(
+        SelectionField(
+            label = "Вид занятия",
             value = lessonType,
-            onValueChange = { lessonType = it },
-            label = { Text("Вид занятия") },
-            modifier = Modifier.fillMaxWidth(),
+            placeholder = "Выберите вид занятия",
+            onClick = { showLessonTypePicker = true },
             enabled = !saving,
         )
         Text("День недели", style = MaterialTheme.typography.labelLarge)
@@ -349,6 +376,123 @@ fun PairFormDialog(
             Switch(checked = notify, onCheckedChange = { notify = it }, enabled = !saving)
         }
     }
+
+    if (showLessonTypePicker) {
+        LessonTypePickerDialog(
+            current = lessonType,
+            onDismiss = { showLessonTypePicker = false },
+            onSelect = {
+                lessonType = it
+                error = null
+                showLessonTypePicker = false
+            },
+        )
+    }
+
+    pendingConflict?.let { conflict ->
+        AlertDialog(
+            onDismissRequest = {},
+            properties = DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+            ),
+            title = { Text("Пересечение пар") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (state.isNew) {
+                            "Новая пара пересекается с уже сохранённой:"
+                        } else {
+                            "Изменённая пара пересекается с уже сохранённой:"
+                        },
+                    )
+                    Text(
+                        text = "${conflict.existing.discipline} · ${conflict.existing.lessonType}\n" +
+                            "${conflict.existing.startTime}–${conflict.existing.endTime}, " +
+                            "каб. ${conflict.existing.room}",
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "Если продолжить, будут сохранены обе пары. " +
+                            "Если откатить изменения, эта пара не сохранится.",
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val entry = conflict.entry
+                        pendingConflict = null
+                        submit(entry, allowConflict = true)
+                    },
+                ) {
+                    Text("Продолжить")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingConflict = null
+                        error = null
+                    },
+                ) {
+                    Text("Откатить изменения")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun LessonTypePickerDialog(
+    current: String,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    var selected by remember(current) {
+        mutableStateOf(current.takeIf { it in LessonType.choices })
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Вид занятия") },
+        text = {
+            Column(modifier = Modifier.selectableGroup()) {
+                LessonType.choices.forEach { option ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(
+                                selected = selected == option,
+                                onClick = { selected = option },
+                                role = Role.RadioButton,
+                            )
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = selected == option,
+                            onClick = null,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(option, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { selected?.let(onSelect) },
+                enabled = selected != null,
+            ) {
+                Text("Выбрать")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Отмена")
+            }
+        },
+    )
 }
 
 @Composable
@@ -391,7 +535,9 @@ fun AssessmentFormDialog(
                     val result = onSave(entry)
                     saving = false
                     if (result.isSuccess) onDismiss() else {
-                        error = result.exceptionOrNull()?.message ?: "Не удалось сохранить"
+                        error = result.exceptionOrNull()?.toUserMessage(
+                            "Не удалось сохранить запись. Проверьте подключение и попробуйте ещё раз.",
+                        ) ?: "Не удалось сохранить запись. Попробуйте ещё раз."
                     }
                 }
             }
@@ -506,7 +652,9 @@ fun PracticeFormDialog(
                     val result = onSave(entry)
                     saving = false
                     if (result.isSuccess) onDismiss() else {
-                        error = result.exceptionOrNull()?.message ?: "Не удалось сохранить"
+                        error = result.exceptionOrNull()?.toUserMessage(
+                            "Не удалось сохранить практику. Проверьте подключение и попробуйте ещё раз.",
+                        ) ?: "Не удалось сохранить практику. Попробуйте ещё раз."
                     }
                 }
             }
@@ -602,7 +750,9 @@ fun SemesterDialog(
                     val result = onSave(startLocal.toString(), endLocal?.toString())
                     saving = false
                     if (result.isSuccess) onDismiss() else {
-                        error = result.exceptionOrNull()?.message ?: "Не удалось сохранить"
+                        error = result.exceptionOrNull()?.toUserMessage(
+                            "Не удалось сохранить семестр. Проверьте подключение и попробуйте ещё раз.",
+                        ) ?: "Не удалось сохранить семестр. Попробуйте ещё раз."
                     }
                 }
             }

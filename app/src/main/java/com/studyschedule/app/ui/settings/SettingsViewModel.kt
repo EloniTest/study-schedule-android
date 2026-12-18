@@ -7,6 +7,7 @@ import com.studyschedule.app.data.repository.AuthRepository
 import com.studyschedule.app.data.repository.SettingsRepository
 import com.studyschedule.app.domain.NotificationSettings
 import com.studyschedule.app.domain.model.AuthSession
+import com.studyschedule.app.ui.common.toUserMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,24 +45,53 @@ class SettingsViewModel(
 
     suspend fun save(settings: NotificationSettings): Result<Unit> {
         _state.update { it.copy(saving = true, error = null, message = null) }
-        val result = runCatching {
-            settingsRepository.update(settings)
-            reminderManager.refresh()
+        val saveResult = runCatching { settingsRepository.update(settings) }
+        if (saveResult.isFailure) {
+            _state.update {
+                it.copy(
+                    saving = false,
+                    error = saveResult.exceptionOrNull()?.toUserMessage(
+                        "Не удалось сохранить настройки. Попробуйте ещё раз.",
+                    ),
+                )
+            }
+            return saveResult
         }
-        result.fold(
-            onSuccess = { _state.update { it.copy(saving = false, message = "Настройки сохранены") } },
-            onFailure = { error ->
-                _state.update { it.copy(saving = false, error = error.message ?: "Не удалось сохранить") }
-            },
-        )
-        return result
+        val remindersUpdated = runCatching { reminderManager.refresh() }.isSuccess
+        _state.update {
+            it.copy(
+                saving = false,
+                message = if (remindersUpdated) {
+                    "Настройки сохранены"
+                } else {
+                    "Настройки сохранены, но напоминания не удалось обновить. Проверьте разрешения в настройках."
+                },
+            )
+        }
+        return Result.success(Unit)
     }
 
-    suspend fun signOut(): Result<Unit> = runCatching {
-        authRepository.signOut()
-        reminderManager.refresh()
-    }.onFailure { error ->
-        _state.update { it.copy(error = error.message ?: "Не удалось выйти") }
+    suspend fun signOut(): Result<Unit> {
+        _state.update { it.copy(error = null, message = null) }
+        val authResult = runCatching { authRepository.signOut() }
+        if (authResult.isFailure) {
+            _state.update {
+                it.copy(
+                    error = authResult.exceptionOrNull()?.toUserMessage(
+                        "Не удалось выйти из аккаунта. Попробуйте ещё раз.",
+                    ),
+                )
+            }
+            return authResult
+        }
+        if (runCatching { reminderManager.refresh() }.isFailure) {
+            _state.update {
+                it.copy(
+                    message = "Вы вышли из аккаунта, но напоминания не удалось обновить. Проверьте разрешения в настройках.",
+                )
+            }
+        }
+        return Result.success(Unit)
     }
 
     suspend fun changePassword(newPassword: String): Result<Unit> {
@@ -69,9 +99,7 @@ class SettingsViewModel(
         val result = authRepository.changeOwnPassword(newPassword)
         result.fold(
             onSuccess = { _state.update { it.copy(saving = false, message = "Пароль изменён") } },
-            onFailure = { error ->
-                _state.update { it.copy(saving = false, error = error.message ?: "Не удалось сменить пароль") }
-            },
+            onFailure = { _state.update { it.copy(saving = false) } },
         )
         return result
     }
@@ -80,4 +108,3 @@ class SettingsViewModel(
         _state.update { it.copy(error = null, message = null) }
     }
 }
-

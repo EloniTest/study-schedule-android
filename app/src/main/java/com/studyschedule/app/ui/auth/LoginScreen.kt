@@ -78,7 +78,7 @@ fun LoginScreen(
             )
             if (!viewModel.configured) {
                 Text(
-                    "Supabase не настроен. Добавьте SUPABASE_URL и SUPABASE_ANON_KEY при сборке.",
+                    "Вход временно недоступен. Попробуйте открыть его позже.",
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium,
                 )

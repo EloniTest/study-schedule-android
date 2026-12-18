@@ -4,6 +4,7 @@ import com.studyschedule.app.data.remote.AdminAccount
 import com.studyschedule.app.data.remote.AdminActionRequest
 import com.studyschedule.app.data.remote.AdminActionResponse
 import com.studyschedule.app.data.remote.SupabaseApi
+import com.studyschedule.app.domain.UserFacingException
 import com.studyschedule.app.domain.model.USERNAME_REGEX
 import com.studyschedule.app.domain.model.normalizeUsername
 
@@ -19,11 +20,13 @@ class AdminRepository(
         val normalized = normalizeUsername(username)
         if (!USERNAME_REGEX.matches(normalized)) {
             return Result.failure(
-                IllegalArgumentException("Логин: 3–32 символа; латиница, цифры, _ - и точки между частями"),
+                UserFacingException(
+                    "Логин должен содержать от 3 до 32 символов: латинские буквы, цифры, точку, дефис или подчёркивание.",
+                ),
             )
         }
         if (password.length < 6) {
-            return Result.failure(IllegalArgumentException("Пароль должен быть не короче 6 символов"))
+            return Result.failure(UserFacingException("Пароль должен быть не короче 6 символов."))
         }
         return action(
             AdminActionRequest(
@@ -31,7 +34,9 @@ class AdminRepository(
                 username = normalized,
                 password = password,
             ),
-        ).map { it.account ?: error("Сервер не вернул созданного администратора") }
+        ).map {
+            it.account ?: throw UserFacingException("Не удалось создать администратора. Попробуйте ещё раз.")
+        }
     }
 
     suspend fun delete(userId: String): Result<Unit> =
@@ -40,7 +45,7 @@ class AdminRepository(
 
     suspend fun resetPassword(userId: String, newPassword: String): Result<Unit> {
         if (newPassword.length < 6) {
-            return Result.failure(IllegalArgumentException("Пароль должен быть не короче 6 символов"))
+            return Result.failure(UserFacingException("Пароль должен быть не короче 6 символов."))
         }
         return action(
             AdminActionRequest(
@@ -54,7 +59,7 @@ class AdminRepository(
     private suspend fun action(request: AdminActionRequest): Result<AdminActionResponse> =
         runCatching {
             val token = auth.accessToken()
-                ?: error("Нужно войти как владелец")
+                ?: throw UserFacingException("Нужно войти заново. Войдите в аккаунт и повторите действие.")
             api.adminAction(token, request)
         }
 }

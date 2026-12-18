@@ -5,6 +5,7 @@ import com.studyschedule.app.data.local.CachedScheduleEntity
 import com.studyschedule.app.data.local.LocalOverlayEntity
 import com.studyschedule.app.data.remote.SupabaseApi
 import com.studyschedule.app.domain.ScheduleMerger
+import com.studyschedule.app.domain.UserFacingException
 import com.studyschedule.app.domain.model.DraftScheduleRow
 import com.studyschedule.app.domain.model.LocalOverlay
 import com.studyschedule.app.domain.model.PublishedScheduleRow
@@ -113,12 +114,15 @@ class ScheduleRepository(
     suspend fun publish(expectedRevision: Int): Result<PublishedScheduleRow> = runCatching {
         val token = requireToken()
         val published = api.publish(token, expectedRevision)
-        savePublished(published)
+        // Публикация на сервере уже состоялась. Сбой локального кэша не должен
+        // превращать успешную публикацию в сообщение «Не удалось опубликовать».
+        runCatching { savePublished(published) }
         published
     }
 
     private suspend fun requireToken(): String =
-        auth.accessToken() ?: error("Нужно войти как владелец или администратор")
+        auth.accessToken()
+            ?: throw UserFacingException("Нужно войти заново. Войдите в аккаунт и повторите действие.")
 
     private suspend fun savePublished(row: PublishedScheduleRow) {
         val entity = CachedScheduleEntity(

@@ -8,6 +8,7 @@ import com.studyschedule.app.ui.admin.AdminViewModel
 import com.studyschedule.app.ui.auth.AuthViewModel
 import com.studyschedule.app.ui.schedule.ScheduleViewModel
 import com.studyschedule.app.ui.settings.SettingsViewModel
+import com.studyschedule.app.ui.update.UpdateViewModel
 
 fun scheduleViewModelFactory(container: AppContainer): ViewModelProvider.Factory =
     viewModelFactory {
@@ -45,5 +46,12 @@ fun adminViewModelFactory(container: AppContainer): ViewModelProvider.Factory =
                 adminRepository = container.adminRepository,
                 authRepository = container.authRepository,
             )
+        }
+    }
+
+fun updateViewModelFactory(container: AppContainer): ViewModelProvider.Factory =
+    viewModelFactory {
+        initializer {
+            UpdateViewModel(container.updateRepository)
         }
     }

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.studyschedule.app.data.repository.AuthRepository
 import com.studyschedule.app.domain.model.AuthSession
+import com.studyschedule.app.ui.common.toUserMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,7 +40,14 @@ class AuthViewModel(
         result.fold(
             onSuccess = { _state.update { it.copy(loading = false) } },
             onFailure = { error ->
-                _state.update { it.copy(loading = false, error = error.message ?: "Не удалось войти") }
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        error = error.toUserMessage(
+                            "Не удалось войти. Проверьте логин и пароль и попробуйте снова.",
+                        ),
+                    )
+                }
             },
         )
         return result.map { Unit }
@@ -49,4 +57,3 @@ class AuthViewModel(
         _state.update { it.copy(error = null) }
     }
 }
-

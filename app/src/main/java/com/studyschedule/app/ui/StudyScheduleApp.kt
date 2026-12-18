@@ -1,18 +1,23 @@
 package com.studyschedule.app.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -22,6 +27,8 @@ import com.studyschedule.app.ui.auth.LoginScreen
 import com.studyschedule.app.ui.schedule.ScheduleScreen
 import com.studyschedule.app.ui.schedule.ScheduleViewModel
 import com.studyschedule.app.ui.settings.SettingsScreen
+import com.studyschedule.app.ui.update.UpdateAvailableDialog
+import com.studyschedule.app.ui.update.UpdateViewModel
 
 @Composable
 fun StudyScheduleApp(container: AppContainer) {
@@ -29,6 +36,10 @@ fun StudyScheduleApp(container: AppContainer) {
     val scheduleViewModel: ScheduleViewModel = viewModel(
         factory = scheduleViewModelFactory(container),
     )
+    val updateViewModel: UpdateViewModel = viewModel(
+        factory = updateViewModelFactory(container),
+    )
+    val updateState by updateViewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -79,6 +90,27 @@ fun StudyScheduleApp(container: AppContainer) {
                 )
             }
         }
+    }
+
+    updateState.update?.let { update ->
+        UpdateAvailableDialog(
+            update = update,
+            onLater = { updateViewModel.dismiss() },
+            onNow = {
+                updateViewModel.dismiss()
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)),
+                    )
+                }.onFailure {
+                    Toast.makeText(
+                        context,
+                        "Не удалось открыть браузер. Попробуйте ещё раз.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            },
+        )
     }
 }
 

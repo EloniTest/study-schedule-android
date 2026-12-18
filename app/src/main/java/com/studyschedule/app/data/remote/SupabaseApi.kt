@@ -1,6 +1,7 @@
 package com.studyschedule.app.data.remote
 
 import com.studyschedule.app.BuildConfig
+import com.studyschedule.app.domain.UserFacingException
 import com.studyschedule.app.domain.model.DraftScheduleRow
 import com.studyschedule.app.domain.model.PublishedScheduleRow
 import com.studyschedule.app.domain.model.ScheduleDocument
@@ -28,11 +29,11 @@ import kotlinx.serialization.json.jsonPrimitive
 
 class ApiException(
     val statusCode: Int,
-    message: String,
-) : Exception(message)
+    val serverMessage: String,
+) : Exception(serverMessage)
 
-class DraftConflictException : Exception(
-    "Черновик уже изменился на другом устройстве. Закройте форму и попробуйте снова.",
+class DraftConflictException : UserFacingException(
+    "Расписание уже изменилось на другом устройстве. Закройте форму, откройте запись заново и повторите изменение.",
 )
 
 class SupabaseApi(
@@ -181,7 +182,9 @@ class SupabaseApi(
 
     private fun ensureConfigured() {
         if (!isConfigured) {
-            throw IllegalStateException("Supabase не настроен: добавьте SUPABASE_URL и SUPABASE_ANON_KEY")
+            throw UserFacingException(
+                "Сервис расписания временно недоступен. Попробуйте ещё раз чуть позже.",
+            )
         }
     }
 

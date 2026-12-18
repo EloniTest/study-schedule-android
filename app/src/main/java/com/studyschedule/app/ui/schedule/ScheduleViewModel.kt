@@ -6,6 +6,8 @@ import com.studyschedule.app.data.repository.AuthRepository
 import com.studyschedule.app.data.repository.ScheduleRepository
 import com.studyschedule.app.data.remote.DraftConflictException
 import com.studyschedule.app.domain.LocalCopyEditor
+import com.studyschedule.app.domain.PairConflictFinder
+import com.studyschedule.app.domain.UserFacingException
 import com.studyschedule.app.domain.model.AssessmentEntry
 import com.studyschedule.app.domain.model.AuthSession
 import com.studyschedule.app.domain.model.LocalOverlay
@@ -15,6 +17,7 @@ import com.studyschedule.app.domain.model.ScheduleDocument
 import com.studyschedule.app.domain.model.UserRole
 import com.studyschedule.app.domain.toLocalDateOrNull
 import com.studyschedule.app.core.notify.ReminderManager
+import com.studyschedule.app.ui.common.toUserMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,6 +73,12 @@ data class ScheduleUiState(
         get() = !overlay.isEmpty
 }
 
+sealed interface PairSaveOutcome {
+    data object Saved : PairSaveOutcome
+    data class Conflict(val existing: PairEntry) : PairSaveOutcome
+    data class Failed(val error: Throwable) : PairSaveOutcome
+}
+
 class ScheduleViewModel(
     private val scheduleRepository: ScheduleRepository,
     private val authRepository: AuthRepository,
@@ -118,7 +127,7 @@ class ScheduleViewModel(
 
     fun refreshPublished() {
         viewModelScope.launch {
-            syncPublishedInternal()
+            syncPublishedInternal(reportErrors = true)
         }
     }
 
@@ -128,18 +137,56 @@ class ScheduleViewModel(
         if (preview) refreshPublished()
     }
 
-    suspend fun savePair(entry: PairEntry, isNew: Boolean): Result<Unit> = mutationMutex.withLock {
+    /**
+     * Проверяет пересечение и сохраняет пару под одним mutex. Благодаря этому
+     * проверка всегда видит актуальное расписание, а две одновременные записи
+     * не могут обе опереться на один и тот же устаревший снимок.
+     */
+    suspend fun savePair(
+        entry: PairEntry,
+        isNew: Boolean,
+        allowConflict: Boolean = false,
+    ): PairSaveOutcome = mutationMutex.withLock {
         if (_state.value.isEditor) {
             if (_state.value.showPublishedPreview) {
-                return@withLock Result.failure(IllegalStateException("Переключитесь на черновик"))
+                return@withLock PairSaveOutcome.Failed(
+                    UserFacingException("Откройте черновик, чтобы изменить пару."),
+                )
             }
-            mutateDraft { document ->
-                document.copy(pairs = upsert(document.pairs, entry, isNew) { it.id })
+            val snapshot = _state.value
+            val document = snapshot.draftDocument
+            if (document == null || !snapshot.draftLoaded) {
+                return@withLock PairSaveOutcome.Failed(
+                    UserFacingException("Черновик ещё не загружен. Обновите расписание и повторите попытку."),
+                )
             }
+            val conflict = PairConflictFinder.find(document.pairs, entry)
+            if (conflict != null && !allowConflict) {
+                return@withLock PairSaveOutcome.Conflict(conflict)
+            }
+            val result = mutateDraft { current ->
+                current.copy(
+                    pairs = upsert(current.pairs, entry, isNew) { it.id },
+                )
+            }
+            result.fold(
+                onSuccess = { PairSaveOutcome.Saved },
+                onFailure = { PairSaveOutcome.Failed(it) },
+            )
         } else {
-            mutateOverlay { overlay ->
+            val effective = runCatching { scheduleRepository.getEffective() }
+                .getOrElse { return@withLock PairSaveOutcome.Failed(it) }
+            val conflict = effective?.let { PairConflictFinder.find(it.pairs, entry) }
+            if (conflict != null && !allowConflict) {
+                return@withLock PairSaveOutcome.Conflict(conflict)
+            }
+            val result = mutateOverlay { overlay ->
                 LocalCopyEditor.upsertPair(overlay, entry, isNew)
             }
+            result.fold(
+                onSuccess = { PairSaveOutcome.Saved },
+                onFailure = { PairSaveOutcome.Failed(it) },
+            )
         }
     }
 
@@ -212,13 +259,17 @@ class ScheduleViewModel(
     suspend fun updateSemester(startDate: String, endDate: String?): Result<Unit> =
         mutationMutex.withLock {
             val start = startDate.toLocalDateOrNull()
-                ?: return@withLock Result.failure(IllegalArgumentException("Укажите дату начала семестра"))
+                ?: return@withLock Result.failure(UserFacingException("Укажите дату начала семестра."))
             val end = endDate?.trim()?.takeIf { it.isNotEmpty() }?.let {
                 it.toLocalDateOrNull()
-                    ?: return@withLock Result.failure(IllegalArgumentException("Дата окончания в формате ГГГГ-ММ-ДД"))
+                    ?: return@withLock Result.failure(
+                        UserFacingException("Укажите дату окончания семестра."),
+                    )
             }
             if (end != null && end < start) {
-                return@withLock Result.failure(IllegalArgumentException("Семестр не может заканчиваться раньше начала"))
+                return@withLock Result.failure(
+                    UserFacingException("Семестр не может заканчиваться раньше начала."),
+                )
             }
             mutateDraft { document ->
                 document.copy(
@@ -230,12 +281,16 @@ class ScheduleViewModel(
 
     suspend fun publishDraft(): Result<Unit> = mutationMutex.withLock {
         if (!_state.value.isEditor) {
-            return@withLock Result.failure(IllegalStateException("Нужно войти как владелец или администратор"))
+            return@withLock Result.failure(
+                UserFacingException("Опубликовать расписание может только владелец или администратор."),
+            )
         }
         if (!_state.value.draftLoaded) {
-            return@withLock Result.failure(IllegalStateException("Черновик ещё не загружен"))
+            return@withLock Result.failure(
+                UserFacingException("Черновик ещё не загружен. Обновите расписание и повторите попытку."),
+            )
         }
-        _state.update { it.copy(publishing = true) }
+        _state.update { it.copy(publishing = true, errorMessage = null, infoMessage = null) }
         val revision = _state.value.draftRevision
         val result = scheduleRepository.publish(revision)
         result.fold(
@@ -246,16 +301,27 @@ class ScheduleViewModel(
                         publishedDocument = row.document,
                         publishedRevision = row.revision,
                         showPublishedPreview = false,
-                        infoMessage = "Расписание опубликовано",
+                        infoMessage = null,
                     )
                 }
-                reminderManager.refresh()
+                val remindersUpdated = runCatching { reminderManager.refresh() }.isSuccess
+                _state.update {
+                    it.copy(
+                        infoMessage = if (remindersUpdated) {
+                            "Расписание опубликовано"
+                        } else {
+                            "Расписание опубликовано, но напоминания не удалось обновить. Проверьте разрешения в настройках."
+                        },
+                    )
+                }
             },
             onFailure = { error ->
                 _state.update {
                     it.copy(
                         publishing = false,
-                        errorMessage = "Не удалось опубликовать: ${error.message ?: "ошибка"}",
+                        errorMessage = error.toUserMessage(
+                            "Не удалось опубликовать расписание. Проверьте подключение и попробуйте ещё раз.",
+                        ),
                     )
                 }
             },
@@ -264,10 +330,17 @@ class ScheduleViewModel(
     }
 
     suspend fun resetLocalCopy(): Result<Unit> {
-        return runCatching {
-            scheduleRepository.resetOverlay()
-            reminderManager.refresh()
+        val reset = runCatching { scheduleRepository.resetOverlay() }
+        if (reset.isFailure) return reset
+        if (runCatching { reminderManager.refresh() }.isFailure) {
+            _state.update {
+                it.copy(
+                    errorMessage = null,
+                    infoMessage = "Личная копия сброшена, но напоминания не удалось обновить. Проверьте разрешения в настройках.",
+                )
+            }
         }
+        return Result.success(Unit)
     }
 
     fun clearMessages() {
@@ -291,7 +364,7 @@ class ScheduleViewModel(
             viewModelScope.launch {
                 loadDraftInternal()
                 syncPublishedInternal()
-                reminderManager.refresh()
+                runCatching { reminderManager.refresh() }
             }
         } else {
             _state.update {
@@ -303,7 +376,7 @@ class ScheduleViewModel(
                     showPublishedPreview = false,
                 )
             }
-            viewModelScope.launch { reminderManager.refresh() }
+            viewModelScope.launch { runCatching { reminderManager.refresh() } }
         }
     }
 
@@ -326,28 +399,45 @@ class ScheduleViewModel(
                     it.copy(
                         draftLoading = false,
                         draftLoaded = false,
-                        errorMessage = "Не удалось загрузить черновик: ${error.message ?: "ошибка"}",
+                        errorMessage = error.toUserMessage(
+                            "Не удалось загрузить черновик. Проверьте подключение и повторите попытку.",
+                        ),
                     )
                 }
             },
         )
     }
 
-    private suspend fun syncPublishedInternal() {
+    private suspend fun syncPublishedInternal(reportErrors: Boolean = false) {
         if (_state.value.syncing) return
         _state.update { it.copy(syncing = true) }
         val result = scheduleRepository.syncPublished()
         result.fold(
             onSuccess = {
-                _state.update { it.copy(syncing = false) }
-                reminderManager.refresh()
-            },
-            onFailure = { error ->
+                val remindersUpdated = runCatching { reminderManager.refresh() }.isSuccess
                 _state.update {
                     it.copy(
                         syncing = false,
-                        errorMessage = "Не удалось обновить расписание: ${error.message ?: "ошибка"}",
+                        infoMessage = if (reportErrors && !remindersUpdated) {
+                            "Расписание обновлено, но напоминания не удалось обновить. Проверьте разрешения в настройках."
+                        } else {
+                            it.infoMessage
+                        },
                     )
+                }
+            },
+            onFailure = { error ->
+                _state.update {
+                    if (reportErrors) {
+                        it.copy(
+                            syncing = false,
+                            errorMessage = error.toUserMessage(
+                                "Не удалось обновить расписание. Проверьте подключение и попробуйте ещё раз.",
+                            ),
+                        )
+                    } else {
+                        it.copy(syncing = false)
+                    }
                 }
             },
         )
@@ -355,9 +445,17 @@ class ScheduleViewModel(
 
     private suspend fun mutateOverlay(
         transform: (LocalOverlay) -> LocalOverlay,
-    ): Result<Unit> = runCatching {
-        scheduleRepository.updateOverlay(transform)
-        reminderManager.refresh()
+    ): Result<Unit> {
+        val result = runCatching { scheduleRepository.updateOverlay(transform) }
+        if (result.isSuccess && runCatching { reminderManager.refresh() }.isFailure) {
+            _state.update {
+                it.copy(
+                    errorMessage = null,
+                    infoMessage = "Изменения сохранены, но напоминания не удалось обновить. Проверьте разрешения в настройках.",
+                )
+            }
+        }
+        return result
     }
 
     private suspend fun mutateDraft(
@@ -365,9 +463,13 @@ class ScheduleViewModel(
     ): Result<Unit> {
         val snapshot = _state.value
         val document = snapshot.draftDocument
-            ?: return Result.failure(IllegalStateException("Черновик ещё не загружен"))
+            ?: return Result.failure(
+                UserFacingException("Черновик ещё не загружен. Обновите расписание и повторите попытку."),
+            )
         if (!snapshot.draftLoaded) {
-            return Result.failure(IllegalStateException("Черновик ещё не загружен"))
+            return Result.failure(
+                UserFacingException("Черновик ещё не загружен. Обновите расписание и повторите попытку."),
+            )
         }
         _state.update { it.copy(saving = true, errorMessage = null) }
         val updated = transform(document)

@@ -49,6 +49,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.studyschedule.app.core.AppContainer
 import com.studyschedule.app.data.remote.AdminAccount
 import com.studyschedule.app.ui.adminViewModelFactory
+import com.studyschedule.app.ui.common.toUserMessage
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
 
@@ -208,7 +209,9 @@ fun AdminScreen(
                                 if (result.isSuccess) {
                                     showCreateDialog = false
                                 } else {
-                                    error = result.exceptionOrNull()?.message ?: "Не удалось создать администратора"
+                                    error = result.exceptionOrNull()?.toUserMessage(
+                                        "Не удалось создать администратора. Проверьте данные и попробуйте снова.",
+                                    )
                                 }
                             }
                         }
@@ -267,7 +270,9 @@ fun AdminScreen(
                                 if (result.isSuccess) {
                                     resetAccount = null
                                 } else {
-                                    error = result.exceptionOrNull()?.message ?: "Не удалось сменить пароль"
+                                    error = result.exceptionOrNull()?.toUserMessage(
+                                        "Не удалось сменить пароль. Попробуйте ещё раз.",
+                                    )
                                 }
                             }
                         }
@@ -295,12 +300,7 @@ fun AdminScreen(
                     onClick = {
                         deleteAccount = null
                         scope.launch {
-                            val result = viewModel.delete(account)
-                            if (result.isFailure) {
-                                snackbarHostState.showSnackbar(
-                                    result.exceptionOrNull()?.message ?: "Не удалось удалить администратора",
-                                )
-                            }
+                            viewModel.delete(account)
                         }
                     },
                 ) {

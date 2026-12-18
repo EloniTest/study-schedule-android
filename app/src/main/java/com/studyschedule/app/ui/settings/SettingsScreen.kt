@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings as AndroidSettings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -53,11 +54,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.studyschedule.app.BuildConfig
 import com.studyschedule.app.core.AppContainer
 import com.studyschedule.app.domain.NotificationSettings
 import com.studyschedule.app.domain.model.UserRole
 import com.studyschedule.app.domain.toLocalTimeOrNull
 import com.studyschedule.app.ui.components.TimeField
+import com.studyschedule.app.ui.common.toUserMessage
 import com.studyschedule.app.ui.settingsViewModelFactory
 import kotlinx.coroutines.launch
 
@@ -253,8 +256,14 @@ fun SettingsScreen(
                 OutlinedButton(
                     onClick = {
                         scope.launch {
-                            viewModel.signOut()
-                            onBack()
+                            val result = viewModel.signOut()
+                            if (result.isSuccess) {
+                                viewModel.state.value.message?.let {
+                                    Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+                                }
+                                viewModel.clearMessages()
+                                onBack()
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -264,7 +273,7 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                "Версия приложения: 0.1.0",
+                "Версия приложения: ${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -317,8 +326,9 @@ fun SettingsScreen(
                                 if (result.isSuccess) {
                                     showPasswordDialog = false
                                 } else {
-                                    passwordError = result.exceptionOrNull()?.message
-                                        ?: "Не удалось сменить пароль"
+                                    passwordError = result.exceptionOrNull()?.toUserMessage(
+                                        "Не удалось сменить пароль. Проверьте подключение и попробуйте ещё раз.",
+                                    )
                                 }
                             }
                         }

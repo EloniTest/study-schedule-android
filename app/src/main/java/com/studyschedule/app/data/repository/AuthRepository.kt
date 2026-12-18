@@ -3,6 +3,7 @@ package com.studyschedule.app.data.repository
 import com.studyschedule.app.data.local.AuthSessionStore
 import com.studyschedule.app.data.remote.AdminActionRequest
 import com.studyschedule.app.data.remote.SupabaseApi
+import com.studyschedule.app.domain.UserFacingException
 import com.studyschedule.app.domain.model.AuthSession
 import com.studyschedule.app.domain.model.USERNAME_REGEX
 import com.studyschedule.app.domain.model.UserRole
@@ -30,21 +31,26 @@ class AuthRepository(
         val normalized = normalizeUsername(username)
         if (!USERNAME_REGEX.matches(normalized)) {
             return Result.failure(
-                IllegalArgumentException("Логин: 3–32 символа; латиница, цифры, _ - и точки между частями"),
+                UserFacingException(
+                    "Логин должен содержать от 3 до 32 символов: латинские буквы, цифры, точку, дефис или подчёркивание.",
+                ),
             )
         }
         if (password.length < 6) {
-            return Result.failure(IllegalArgumentException("Пароль должен быть не короче 6 символов"))
+            return Result.failure(UserFacingException("Пароль должен быть не короче 6 символов."))
         }
         return runCatching {
             val response = api.signIn(normalized, password)
-            val userId = response.user?.id ?: error("Supabase не вернул userId")
+            val userId = response.user?.id
+                ?: throw UserFacingException("Не удалось войти. Попробуйте ещё раз.")
             val profile = api.profile(response.accessToken, userId)
             val role = profile.role.toUserRoleOrNull()
-                ?: error("У этой учётной записи нет роли администратора")
+                ?: throw UserFacingException("У этой учётной записи нет доступа к редактированию расписания.")
             val session = AuthSession(
                 accessToken = response.accessToken,
-                refreshToken = response.refreshToken.ifBlank { throw IllegalStateException("Не получен refresh token") },
+                refreshToken = response.refreshToken.ifBlank {
+                    throw UserFacingException("Не удалось войти. Попробуйте ещё раз.")
+                },
                 expiresAtEpochSeconds = Instant.now().epochSecond + response.expiresIn,
                 userId = userId,
                 username = profile.username,
@@ -76,7 +82,7 @@ class AuthRepository(
                 val userId = refreshed.user?.id ?: latest.userId
                 val profile = api.profile(refreshed.accessToken, userId)
                 val role = profile.role.toUserRoleOrNull()
-                    ?: error("Роль пользователя не найдена")
+                    ?: throw UserFacingException("У этой учётной записи нет доступа к редактированию расписания.")
                 val session = AuthSession(
                     accessToken = refreshed.accessToken,
                     refreshToken = refreshed.refreshToken.ifBlank { latest.refreshToken },
@@ -105,10 +111,12 @@ class AuthRepository(
 
     suspend fun changeOwnPassword(newPassword: String): Result<Unit> {
         if (newPassword.length < 6) {
-            return Result.failure(IllegalArgumentException("Пароль должен быть не короче 6 символов"))
+            return Result.failure(UserFacingException("Пароль должен быть не короче 6 символов."))
         }
         val token = accessToken()
-            ?: return Result.failure(IllegalStateException("Нужно войти заново"))
+            ?: return Result.failure(
+                UserFacingException("Нужно войти заново. Войдите в аккаунт и повторите действие."),
+            )
         return runCatching {
             api.adminAction(
                 token,

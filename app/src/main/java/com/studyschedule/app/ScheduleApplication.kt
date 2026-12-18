@@ -12,6 +12,7 @@ import com.studyschedule.app.core.AppContainer
 import com.studyschedule.app.core.notify.NotificationHelper
 import com.studyschedule.app.core.notify.RescheduleNotificationsWorker
 import com.studyschedule.app.core.notify.SyncPublishedWorker
+import com.studyschedule.app.core.update.UpdateCheckWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,11 +58,19 @@ class ScheduleApplication : Application() {
                 .setConstraints(networkConstraints)
                 .build(),
         )
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            UPDATE_CHECK_WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<UpdateCheckWorker>(24, TimeUnit.HOURS)
+                .setConstraints(networkConstraints)
+                .build(),
+        )
     }
 
     private companion object {
         const val WORK_NAME = "schedule-notifications"
         const val SYNC_WORK_NAME = "schedule-sync"
         const val SYNC_ON_START_WORK = "schedule-sync-on-start"
+        const val UPDATE_CHECK_WORK_NAME = "app-update-check"
     }
 }

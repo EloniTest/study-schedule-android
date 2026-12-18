@@ -56,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.studyschedule.app.domain.RU_DATE_FORMAT
@@ -69,6 +70,7 @@ import com.studyschedule.app.domain.model.ScheduleDocument
 import com.studyschedule.app.domain.model.UserRole
 import com.studyschedule.app.domain.model.WeekParity
 import com.studyschedule.app.domain.toLocalDateOrNull
+import com.studyschedule.app.ui.common.toUserMessage
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.TextStyle
@@ -108,7 +110,9 @@ fun ScheduleScreen(
             }
             if (result.isFailure) {
                 snackbarHostState.showSnackbar(
-                    result.exceptionOrNull()?.message ?: "Не удалось удалить запись",
+                    result.exceptionOrNull()?.toUserMessage(
+                        "Не удалось удалить запись. Попробуйте ещё раз.",
+                    ) ?: "Не удалось удалить запись. Попробуйте ещё раз.",
                 )
             }
         }
@@ -147,19 +151,37 @@ fun ScheduleScreen(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
                     icon = { Icon(Icons.Default.CalendarMonth, contentDescription = null) },
-                    label = { Text("Пары") },
+                    label = {
+                        Text(
+                            "Пары",
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                        )
+                    },
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     icon = { Icon(Icons.AutoMirrored.Filled.Assignment, contentDescription = null) },
-                    label = { Text("Зачёты и экзамены") },
+                    label = {
+                        Text(
+                            "Зачёты и экзамены",
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                        )
+                    },
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
                     icon = { Icon(Icons.Default.Work, contentDescription = null) },
-                    label = { Text("Практика") },
+                    label = {
+                        Text(
+                            "Практика",
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                        )
+                    },
                 )
             }
         },
@@ -275,7 +297,9 @@ fun ScheduleScreen(
         PairFormDialog(
             state = form,
             onDismiss = { pairForm = null },
-            onSave = { entry -> viewModel.savePair(entry, form.isNew) },
+            onSave = { entry, allowConflict ->
+                viewModel.savePair(entry, form.isNew, allowConflict)
+            },
         )
     }
     assessmentForm?.let { form ->
@@ -337,7 +361,9 @@ fun ScheduleScreen(
                             val result = viewModel.resetLocalCopy()
                             if (result.isFailure) {
                                 snackbarHostState.showSnackbar(
-                                    result.exceptionOrNull()?.message ?: "Не удалось сбросить правки",
+                                    result.exceptionOrNull()?.toUserMessage(
+                                        "Не удалось сбросить личную копию. Попробуйте ещё раз.",
+                                    ) ?: "Не удалось сбросить личную копию. Попробуйте ещё раз.",
                                 )
                             }
                         }
@@ -434,28 +460,47 @@ private fun SchedulePlaceholder(
         contentAlignment = Alignment.Center,
     ) {
         when {
-            loading -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            loading -> Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+            ) {
                 CircularProgressIndicator()
                 Spacer(Modifier.height(12.dp))
-                Text("Загрузка расписания…")
+                Text(
+                    "Загрузка расписания…",
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
             }
             state.isEditor -> Text(
                 "Черновик ещё не загружен",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+                textAlign = TextAlign.Center,
             )
             else -> Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
             ) {
                 Text(
                     "Расписание пока не опубликовано",
                     style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "Владелец или администратор ещё не выложили расписание.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
                 )
             }
         }
@@ -476,6 +521,10 @@ private fun PairsTab(
             Text(
                 "Дата начала семестра ещё не задана",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+                textAlign = TextAlign.Center,
             )
         }
         return
@@ -592,6 +641,10 @@ private fun AssessmentsTab(
             Text(
                 "Зачётов и экзаменов пока нет",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+                textAlign = TextAlign.Center,
             )
         }
         return
@@ -631,6 +684,10 @@ private fun PracticesTab(
             Text(
                 "Практики пока нет",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+                textAlign = TextAlign.Center,
             )
         }
         return

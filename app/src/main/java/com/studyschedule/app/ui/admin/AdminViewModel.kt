@@ -6,6 +6,7 @@ import com.studyschedule.app.data.remote.AdminAccount
 import com.studyschedule.app.data.repository.AdminRepository
 import com.studyschedule.app.data.repository.AuthRepository
 import com.studyschedule.app.domain.model.UserRole
+import com.studyschedule.app.ui.common.toUserMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,9 +57,7 @@ class AdminViewModel(
                     )
                 }
             },
-            onFailure = { error ->
-                _state.update { it.copy(loading = false, error = error.message ?: "Не удалось создать") }
-            },
+            onFailure = { _state.update { it.copy(loading = false) } },
         )
         return result.map { Unit }
     }
@@ -77,7 +76,14 @@ class AdminViewModel(
                 }
             },
             onFailure = { error ->
-                _state.update { it.copy(loading = false, error = error.message ?: "Не удалось удалить") }
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        error = error.toUserMessage(
+                            "Не удалось удалить администратора. Попробуйте ещё раз.",
+                        ),
+                    )
+                }
             },
         )
         return result
@@ -96,9 +102,7 @@ class AdminViewModel(
                 }
                 refreshInternal()
             },
-            onFailure = { error ->
-                _state.update { it.copy(loading = false, error = error.message ?: "Не удалось сменить пароль") }
-            },
+            onFailure = { _state.update { it.copy(loading = false) } },
         )
         return result
     }
@@ -115,7 +119,14 @@ class AdminViewModel(
                 _state.update { it.copy(loading = false, accounts = accounts) }
             },
             onFailure = { error ->
-                _state.update { it.copy(loading = false, error = error.message ?: "Не удалось загрузить администраторов") }
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        error = error.toUserMessage(
+                            "Не удалось загрузить список администраторов. Проверьте подключение и повторите попытку.",
+                        ),
+                    )
+                }
             },
         )
     }
